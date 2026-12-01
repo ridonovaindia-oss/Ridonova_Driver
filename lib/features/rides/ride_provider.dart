@@ -11,6 +11,7 @@ import '../../core/network/api_service.dart';
 import '../../core/network/token_storage.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/socket_service.dart';
+import '../../core/utils/polyline_route_tracker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'models/driver_ride_invoice_model.dart';
 import 'models/ride_request_model.dart';
@@ -153,6 +154,38 @@ class RideNotifier extends StateNotifier<RideState> {
   double? currentHeading;
   double? currentSpeed;
   final Set<String> _dismissedRideIds = {};
+
+  // Locked single-route tracker (prevents OSRM route jumping / flickering while on-route)
+  List<LatLng> _lockedRoutePoints = const [];
+  String? _lockedRouteRideId;
+  String? _lockedRouteTarget;
+  int _lockedRouteSnapIndex = 0;
+  int _consecutiveOffRouteCount = 0;
+  DateTime? _lastRerouteAt;
+  bool _isFetchingRoute = false;
+
+  void _resetLockedRoute() {
+    _lockedRoutePoints = const [];
+    _lockedRouteRideId = null;
+    _lockedRouteTarget = null;
+    _lockedRouteSnapIndex = 0;
+    _consecutiveOffRouteCount = 0;
+    _lastRerouteAt = null;
+  }
+
+  String _normalizeRouteTarget(String raw) {
+    final t = raw.toLowerCase().trim();
+    return (t == 'drop' || t == 'dropoff' || t == 'destination') ? 'drop' : 'pickup';
+  }
+
+  void _lockRoute(String rideId, String target, List<LatLng> points) {
+    if (points.length < 2) return;
+    _lockedRouteRideId = rideId;
+    _lockedRouteTarget = _normalizeRouteTarget(target);
+    _lockedRoutePoints = List<LatLng>.unmodifiable(points);
+    _lockedRouteSnapIndex = 0;
+    _consecutiveOffRouteCount = 0;
+  }
 
   RideNotifier({ApiService? apiService, SocketService? socketService})
     : _apiService = apiService ?? ApiService(),
@@ -436,6 +469,7 @@ class RideNotifier extends StateNotifier<RideState> {
     } catch (_) {}
 
     _stopAllTimers();
+    _resetLockedRoute();
     _socketService.disconnect();
 
     state = state.copyWith(
@@ -480,16 +514,116 @@ class RideNotifier extends StateNotifier<RideState> {
       token: token,
     );
 
-    // Auto refresh route polyline when driver moves during active ride
-    if (activeRideId != null && state.activeRide != null) {
-      final isPickup = state.rideStep == RideStep.accepted || state.rideStep == RideStep.arrived;
+    // Smoothly trim locked polyline behind driver; ONLY reroute when driver actually leaves the road (>90m off-route)
+    if (activeRideId != null && state.activeRide != null && state.rideStep != RideStep.arrived) {
+      final isPickup = state.rideStep == RideStep.accepted;
       final tLat = isPickup ? state.activeRide!.pickupLat : state.activeRide!.dropLat;
       final tLng = isPickup ? state.activeRide!.pickupLng : state.activeRide!.dropLng;
-      final target = isPickup ? 'pickup' : 'dropoff';
-      fetchRideRoute(activeRideId, lat: lat, lng: lng, targetLat: tLat, targetLng: tLng, target: target);
+      final target = isPickup ? 'pickup' : 'drop';
+      _updateLockedRouteForPosition(
+        activeRideId,
+        lat: lat,
+        lng: lng,
+        targetLat: tLat,
+        targetLng: tLng,
+        target: target,
+      );
     }
 
     return response.isSuccess;
+  }
+
+  /// Keeps ONE locked polyline on-screen while the driver follows the route (smoothly trimming passed points).
+  /// Only triggers a server reroute when the driver genuinely deviates onto a different road.
+  void _updateLockedRouteForPosition(
+    String rideId, {
+    required double lat,
+    required double lng,
+    required double targetLat,
+    required double targetLng,
+    required String target,
+  }) {
+    final normTarget = _normalizeRouteTarget(target);
+    final hasLockedForPhase =
+        _lockedRouteRideId == rideId &&
+        _lockedRouteTarget == normTarget &&
+        _lockedRoutePoints.length > 2;
+
+    if (!hasLockedForPhase) {
+      if (!_isFetchingRoute) {
+        fetchRideRoute(
+          rideId,
+          lat: lat,
+          lng: lng,
+          targetLat: targetLat,
+          targetLng: targetLng,
+          target: normTarget,
+        );
+      }
+      return;
+    }
+
+    final driverPos = LatLng(lat, lng);
+    final snap = PolylineRouteTracker.evaluate(
+      _lockedRoutePoints,
+      driverPos,
+      minSegmentIndex: _lockedRouteSnapIndex,
+    );
+    if (snap == null) return;
+
+    if (snap.offRouteMeters <= PolylineRouteTracker.offRouteThresholdMeters) {
+      // Driver is ON the locked route: trim passed vertices locally (zero flicker, zero API calls!)
+      _consecutiveOffRouteCount = 0;
+      _lockedRouteSnapIndex = snap.segmentIndex;
+
+      final existingRoute = state.activeRoute;
+      if (existingRoute != null) {
+        final double remKm = double.parse(snap.remainingDistanceKm.toStringAsFixed(2));
+        final double rawSpeedKmh = (currentSpeed != null && currentSpeed! > 0) ? currentSpeed! * 3.6 : 0.0;
+        final double effSpeedKmh = rawSpeedKmh >= 15.0 ? rawSpeedKmh.clamp(20.0, 45.0) : 26.0;
+        final int remMins = remKm > 0 ? ((remKm / effSpeedKmh) * 60).round().clamp(1, 300) : 1;
+
+        state = state.copyWith(
+          activeRoute: existingRoute.copyWith(
+            driverLat: lat,
+            driverLng: lng,
+            distanceKm: remKm,
+            durationMinutes: remMins,
+            points: snap.trimmedPoints,
+          ),
+        );
+      }
+      return;
+    }
+
+    // Driver moved off the locked route (>90m perpendicular distance)
+    _consecutiveOffRouteCount++;
+    final now = DateTime.now();
+    final cooldownPassed = _lastRerouteAt == null ||
+        now.difference(_lastRerouteAt!).inSeconds >= PolylineRouteTracker.rerouteCooldownSeconds;
+    final shouldReroute =
+        !_isFetchingRoute &&
+        cooldownPassed &&
+        (_consecutiveOffRouteCount >= PolylineRouteTracker.consecutiveOffRouteRequired ||
+            snap.offRouteMeters >= PolylineRouteTracker.immediateRerouteMeters);
+
+    if (shouldReroute) {
+      dev.log(
+        'Driver deviated ${snap.offRouteMeters.toStringAsFixed(0)}m off locked route -> rerouting once',
+        name: 'RideNotifier',
+      );
+      _lastRerouteAt = now;
+      _consecutiveOffRouteCount = 0;
+      fetchRideRoute(
+        rideId,
+        lat: lat,
+        lng: lng,
+        targetLat: targetLat,
+        targetLng: targetLng,
+        target: normTarget,
+        forceReroute: true,
+      );
+    }
   }
 
   /// 4. Update Battery Level (POST /driver/battery)
@@ -618,16 +752,21 @@ class RideNotifier extends StateNotifier<RideState> {
         clearIncomingPopup: true,
       );
 
-      // Fetch road-following polyline from driver's location to pickup location
-      await fetchRideRoute(
-        rideId,
-        lat: driverLat ?? currentLat ?? 0.0,
-        lng: driverLng ?? currentLng ?? 0.0,
-        targetLat: finalActive.pickupLat,
-        targetLng: finalActive.pickupLng,
-        target: 'pickup',
-        targetAddress: finalActive.pickupAddress,
-      );
+      // Lock the route returned by acceptRide directly, or fetch ONCE if missing
+      _resetLockedRoute();
+      if (acceptedRoute != null && acceptedRoute.routeCoordinates.length > 2) {
+        _lockRoute(rideId, 'pickup', acceptedRoute.routeCoordinates);
+      } else {
+        await fetchRideRoute(
+          rideId,
+          lat: driverLat ?? currentLat ?? 0.0,
+          lng: driverLng ?? currentLng ?? 0.0,
+          targetLat: finalActive.pickupLat,
+          targetLng: finalActive.pickupLng,
+          target: 'pickup',
+          targetAddress: finalActive.pickupAddress,
+        );
+      }
 
       return true;
     } else {
@@ -709,9 +848,16 @@ class RideNotifier extends StateNotifier<RideState> {
     double? targetLng,
     String target = 'pickup',
     String targetAddress = '',
+    bool forceReroute = false,
   }) async {
-    final token = await _getAuthToken();
-    final response = await _apiService.get(ApiConstants.getRideRoute(rideId, lat, lng), token: token);
+    if (_isFetchingRoute) return state.activeRoute;
+    _isFetchingRoute = true;
+    try {
+      final token = await _getAuthToken();
+      final response = await _apiService.get(
+        ApiConstants.getRideRoute(rideId, lat, lng, reroute: forceReroute),
+        token: token,
+      );
 
     RideRouteModel? routeModel;
 
@@ -784,6 +930,11 @@ class RideNotifier extends StateNotifier<RideState> {
       );
     }
 
+    final lockedCoords = routeModel.routeCoordinates;
+    if (lockedCoords.length >= 2) {
+      _lockRoute(rideId, effectiveTarget, lockedCoords);
+    }
+
     state = state.copyWith(activeRoute: routeModel);
 
     if (state.activeRide != null) {
@@ -802,7 +953,7 @@ class RideNotifier extends StateNotifier<RideState> {
         );
         updated = true;
       }
-      if (active.dropAddress.isEmpty && routeModel.target == 'dropoff' && routeModel.targetAddress.isNotEmpty) {
+      if (active.dropAddress.isEmpty && (routeModel.target == 'dropoff' || routeModel.target == 'drop') && routeModel.targetAddress.isNotEmpty) {
         active = active.copyWith(
           dropAddress: routeModel.targetAddress,
           dropLat: routeModel.targetLat != 0.0 ? routeModel.targetLat : active.dropLat,
@@ -817,6 +968,9 @@ class RideNotifier extends StateNotifier<RideState> {
     }
 
     return routeModel;
+    } finally {
+      _isFetchingRoute = false;
+    }
   }
 
   /// 8. Mark Arrived at Pickup (POST /driver/rides/{rideId}/arrived)
@@ -836,15 +990,18 @@ class RideNotifier extends StateNotifier<RideState> {
         activeRide: state.activeRide?.copyWith(status: 'arrived'),
       );
 
-      await fetchRideRoute(
-        rideId,
-        lat: driverLat ?? currentLat ?? (state.activeRide?.pickupLat ?? 0.0),
-        lng: driverLng ?? currentLng ?? (state.activeRide?.pickupLng ?? 0.0),
-        targetLat: state.activeRide?.pickupLat ?? 0.0,
-        targetLng: state.activeRide?.pickupLng ?? 0.0,
-        target: 'pickup',
-        targetAddress: state.activeRide?.pickupAddress ?? '',
-      );
+      // Keep existing locked route if already present (no unnecessary route flicker on arrival)
+      if (state.activeRoute == null || state.activeRoute!.routeCoordinates.length <= 2) {
+        await fetchRideRoute(
+          rideId,
+          lat: driverLat ?? currentLat ?? (state.activeRide?.pickupLat ?? 0.0),
+          lng: driverLng ?? currentLng ?? (state.activeRide?.pickupLng ?? 0.0),
+          targetLat: state.activeRide?.pickupLat ?? 0.0,
+          targetLng: state.activeRide?.pickupLng ?? 0.0,
+          target: 'pickup',
+          targetAddress: state.activeRide?.pickupAddress ?? '',
+        );
+      }
 
       return true;
     } else {
@@ -867,23 +1024,41 @@ class RideNotifier extends StateNotifier<RideState> {
 
     if (response.isSuccess) {
       _stopWaitingTimer();
+      _resetLockedRoute();
+
+      // Use locked canonical drop-off route returned directly by backend startRide if present
+      RideRouteModel? startedRoute;
+      if (response.data != null) {
+        try {
+          final raw = response.data is String ? jsonDecode(response.data) : response.data;
+          final dataPayload = (raw is Map) ? (raw['data'] ?? raw['result'] ?? raw) : raw;
+          if (dataPayload is Map && dataPayload['route'] is Map) {
+            startedRoute = RideRouteModel.fromJson({'data': dataPayload['route'], 'rideId': rideId});
+          }
+        } catch (_) {}
+      }
 
       state = state.copyWith(
         isRideLoading: false,
         rideStep: RideStep.started,
         activeRide: state.activeRide?.copyWith(status: 'started'),
+        activeRoute: startedRoute ?? state.activeRoute,
       );
 
-      // Fetch route polyline to dropoff destination
-      await fetchRideRoute(
-        rideId,
-        lat: driverLat ?? currentLat ?? 0.0,
-        lng: driverLng ?? currentLng ?? 0.0,
-        targetLat: state.activeRide?.dropLat ?? 0.0,
-        targetLng: state.activeRide?.dropLng ?? 0.0,
-        target: 'dropoff',
-        targetAddress: state.activeRide?.dropAddress ?? '',
-      );
+      if (startedRoute != null && startedRoute.routeCoordinates.length > 2) {
+        _lockRoute(rideId, 'drop', startedRoute.routeCoordinates);
+      } else {
+        // Fetch ONE canonical route polyline to dropoff destination
+        await fetchRideRoute(
+          rideId,
+          lat: driverLat ?? currentLat ?? 0.0,
+          lng: driverLng ?? currentLng ?? 0.0,
+          targetLat: state.activeRide?.dropLat ?? 0.0,
+          targetLng: state.activeRide?.dropLng ?? 0.0,
+          target: 'drop',
+          targetAddress: state.activeRide?.dropAddress ?? '',
+        );
+      }
 
       return true;
     } else {
@@ -937,6 +1112,7 @@ class RideNotifier extends StateNotifier<RideState> {
 
     _socketService.leaveRide(rideId);
     _stopWaitingTimer();
+    _resetLockedRoute();
 
     state = state.copyWith(
       isRideLoading: false,
@@ -989,6 +1165,7 @@ class RideNotifier extends StateNotifier<RideState> {
 
   /// Reset ride state after rating rider
   void finishCompletedRide() {
+    _resetLockedRoute();
     state = state.copyWith(
       isRideLoading: false,
       clearActiveRide: true,
