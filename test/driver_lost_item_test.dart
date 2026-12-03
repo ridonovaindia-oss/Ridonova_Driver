@@ -49,6 +49,28 @@ class MockDriverLostItemRepository implements IDriverLostItemRepository {
       },
     });
   }
+
+  @override
+  Future<ApiResponse> markLostItemReturned(
+    String id, {
+    String? note,
+    String? token,
+  }) async {
+    if (!shouldSucceed) {
+      return ApiResponse.failure(mockErrorMessage ?? 'Failed to mark returned');
+    }
+    return ApiResponse.success({
+      'success': true,
+      'message': 'Item marked as handed over!',
+      'data': {
+        'id': id,
+        'status': 'returned',
+        'driverFound': true,
+        'handoverNote': note,
+        'updatedAt': DateTime.now().toIso8601String(),
+      },
+    });
+  }
 }
 
 void main() {
