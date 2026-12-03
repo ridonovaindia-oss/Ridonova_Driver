@@ -38,6 +38,7 @@ class DriverLostItemModel {
 
   bool get isPending => status.toLowerCase() == 'reported';
   bool get isFound => status.toLowerCase() == 'driver_found' || driverFound == true;
+  bool get isHandoverPending => status.toLowerCase() == 'driver_found';
   bool get isNotFound => status.toLowerCase() == 'driver_not_found' || driverFound == false;
   bool get isReturned => status.toLowerCase() == 'returned';
   bool get isClosed => status.toLowerCase() == 'closed';
