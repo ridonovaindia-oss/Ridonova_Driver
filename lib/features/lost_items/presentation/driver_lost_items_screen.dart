@@ -44,67 +44,13 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
   }
 
   Future<void> _confirmHandover(DriverLostItemModel item) async {
-    final noteController = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 22),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Confirm Item Handover',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Have you handed over "${item.categoryDisplayName}" to the passenger? This will mark the item as Returned and close the pending handover.',
-              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: noteController,
-              maxLines: 2,
-              decoration: InputDecoration(
-                hintText: 'Optional handover note (e.g. Handed over at Sector 63)',
-                hintStyle: const TextStyle(fontSize: 12),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF16A34A),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text('Mark Handed Over'),
-          ),
-        ],
-      ),
+      builder: (_) => _ConfirmHandoverDialog(itemName: item.categoryDisplayName),
     );
 
-    final handoverNote = noteController.text.trim();
-    noteController.dispose();
-
-    if (confirmed != true || !mounted) return;
+    if (result == null || result['confirmed'] != true || !mounted) return;
+    final handoverNote = (result['note'] as String? ?? '').trim();
 
     final ok = await ref
         .read(driverLostItemProvider.notifier)
@@ -716,6 +662,86 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ConfirmHandoverDialog extends StatefulWidget {
+  final String itemName;
+
+  const _ConfirmHandoverDialog({required this.itemName});
+
+  @override
+  State<_ConfirmHandoverDialog> createState() => _ConfirmHandoverDialogState();
+}
+
+class _ConfirmHandoverDialogState extends State<_ConfirmHandoverDialog> {
+  final TextEditingController _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Row(
+        children: [
+          Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 22),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Confirm Item Handover',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Have you handed over "${widget.itemName}" to the passenger? This will mark the item as Returned and close the pending handover.',
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Optional handover note (e.g. Handed over at Sector 63)',
+                hintStyle: const TextStyle(fontSize: 12),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, {'confirmed': false}),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF16A34A),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: () => Navigator.pop(context, {
+            'confirmed': true,
+            'note': _noteController.text.trim(),
+          }),
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: const Text('Mark Handed Over'),
+        ),
+      ],
     );
   }
 }
