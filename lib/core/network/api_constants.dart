@@ -89,6 +89,7 @@ class ApiConstants {
   // Lost & Found Items
   static const String driverLostItems = '/driver/lost-items';
   static String driverRespondLostItem(String id) => '/driver/lost-items/$id/respond';
+  static String driverReturnLostItem(String id) => '/driver/lost-items/$id/return';
 
   // Account Deletion
   static const String deletionReasons = '/driver/account/deletion-reasons';

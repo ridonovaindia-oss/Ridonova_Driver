@@ -18,6 +18,7 @@ class DriverLostItemsResult {
 abstract class IDriverLostItemRepository {
   Future<ApiResponse> getDriverLostItems({String? status, String? token});
   Future<ApiResponse> respondToLostItem(String id, {required bool found, String? note, String? token});
+  Future<ApiResponse> markLostItemReturned(String id, {String? note, String? token});
 }
 
 class DriverLostItemRepository implements IDriverLostItemRepository {
@@ -49,6 +50,23 @@ class DriverLostItemRepository implements IDriverLostItemRepository {
 
     return await _apiService.post(
       ApiConstants.driverRespondLostItem(id),
+      data: body,
+      token: token,
+    );
+  }
+
+  @override
+  Future<ApiResponse> markLostItemReturned(
+    String id, {
+    String? note,
+    String? token,
+  }) async {
+    final Map<String, dynamic> body = {};
+    if (note != null && note.trim().isNotEmpty) {
+      body['note'] = note.trim();
+    }
+    return await _apiService.post(
+      ApiConstants.driverReturnLostItem(id),
       data: body,
       token: token,
     );

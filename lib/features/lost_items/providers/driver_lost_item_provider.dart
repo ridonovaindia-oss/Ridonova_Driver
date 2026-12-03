@@ -179,6 +179,59 @@ class DriverLostItemNotifier extends StateNotifier<DriverLostItemState> {
     }
   }
 
+  /// 2b. Mark Found Item as Handed Over / Returned (POST /api/driver/lost-items/:id/return)
+  Future<bool> markAsHandedOver(
+    String id, {
+    String? note,
+    String? token,
+  }) async {
+    state = state.copyWith(isSubmitting: true, clearError: true, clearSuccess: true);
+
+    try {
+      final response = await _repository.markLostItemReturned(
+        id,
+        note: note,
+        token: token,
+      );
+
+      if (response.isSuccess) {
+        final nowIso = DateTime.now().toIso8601String();
+        final updatedList = state.items.map((item) {
+          if (item.id == id) {
+            return item.copyWith(
+              status: 'returned',
+              driverFound: true,
+              updatedAt: nowIso,
+            );
+          }
+          return item;
+        }).toList();
+
+        final newPendingCount = updatedList.where((e) => e.isPending).length;
+
+        state = state.copyWith(
+          items: updatedList,
+          pendingCount: newPendingCount,
+          isSubmitting: false,
+          successMessage: 'Item marked as handed over! Handover closed.',
+        );
+        return true;
+      } else {
+        state = state.copyWith(
+          isSubmitting: false,
+          errorMessage: response.errorMessage ?? 'Failed to mark item as handed over.',
+        );
+        return false;
+      }
+    } catch (e) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: 'Network error: $e',
+      );
+      return false;
+    }
+  }
+
   /// 3. Realtime Socket Event: lost_item:reported
   void handleIncomingReport(Map<String, dynamic> data) {
     try {

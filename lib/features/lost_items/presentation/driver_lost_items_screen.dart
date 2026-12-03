@@ -43,6 +43,88 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
     } catch (_) {}
   }
 
+  Future<void> _confirmHandover(DriverLostItemModel item) async {
+    final noteController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 22),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Confirm Item Handover',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Have you handed over "${item.categoryDisplayName}" to the passenger? This will mark the item as Returned and close the pending handover.',
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Optional handover note (e.g. Handed over at Sector 63)',
+                hintStyle: const TextStyle(fontSize: 12),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Mark Handed Over'),
+          ),
+        ],
+      ),
+    );
+
+    final handoverNote = noteController.text.trim();
+    noteController.dispose();
+
+    if (confirmed != true || !mounted) return;
+
+    final ok = await ref
+        .read(driverLostItemProvider.notifier)
+        .markAsHandedOver(item.id, note: handoverNote.isEmpty ? null : handoverNote);
+
+    if (!mounted) return;
+    final currentState = ref.read(driverLostItemProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Item marked as Handed Over! Handover process closed.'
+              : (currentState.errorMessage ?? 'Could not complete handover.'),
+        ),
+        backgroundColor: ok ? const Color(0xFF16A34A) : AppColors.error,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lostState = ref.watch(driverLostItemProvider);
@@ -432,60 +514,54 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
 
                 const Divider(height: 22),
 
-                // Actions: Call Passenger & Respond
-                Row(
-                  children: [
-                    if (item.contactPhone.isNotEmpty) ...[
-                      InkWell(
-                        onTap: () => _makePhoneCall(item.contactPhone),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: item.isFound ? const Color(0xFF16A34A) : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: item.isFound ? const Color(0xFF16A34A) : const Color(0xFFCBD5E1),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.phone_rounded,
-                                color: item.isFound ? Colors.white : AppColors.secondary,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Call Passenger',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: item.isFound ? Colors.white : AppColors.secondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-
-                    // Action Button
-                    if (item.isPending)
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => showRespondLostItemSheet(context, item),
+                // Actions: Call Passenger, Respond, or Mark Handed Over
+                if (item.isFound) ...[
+                  Row(
+                    children: [
+                      if (item.contactPhone.isNotEmpty) ...[
+                        InkWell(
+                          onTap: () => _makePhoneCall(item.contactPhone),
                           borderRadius: BorderRadius.circular(10),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                             decoration: BoxDecoration(
-                              color: AppColors.primary,
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFCBD5E1)),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.phone_rounded, color: AppColors.secondary, size: 16),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Call',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: InkWell(
+                          onTap: ref.watch(driverLostItemProvider).isSubmitting
+                              ? null
+                              : () => _confirmHandover(item),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF16A34A),
                               borderRadius: BorderRadius.circular(10),
                               boxShadow: [
                                 BoxShadow(
-                                  color: AppColors.primary.withValues(alpha: 0.3),
+                                  color: const Color(0xFF16A34A).withValues(alpha: 0.25),
                                   blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
@@ -494,39 +570,147 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
                             child: const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.search_rounded, color: Colors.white, size: 16),
+                                Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 17),
                                 SizedBox(width: 6),
-                                Text(
-                                  'Respond / Check Car',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
+                                Flexible(
+                                  child: Text(
+                                    'Mark Handed Over',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
                         ),
-                      )
-                    else
-                      Expanded(
-                        child: Text(
-                          item.isFound
-                              ? 'Marked as Found • Handover pending'
-                              : item.isReturned
-                                  ? 'Item successfully returned'
-                                  : 'Marked not found in car',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: item.statusColor,
-                          ),
-                          textAlign: TextAlign.end,
-                        ),
                       ),
-                  ],
-                ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Handover pending • Tap "Mark Handed Over" once returned to passenger.',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF15803D), fontWeight: FontWeight.w500),
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      if (item.contactPhone.isNotEmpty && !item.isReturned) ...[
+                        InkWell(
+                          onTap: () => _makePhoneCall(item.contactPhone),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFCBD5E1)),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.phone_rounded, color: AppColors.secondary, size: 16),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Call Passenger',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+
+                      // Action Button
+                      if (item.isPending)
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => showRespondLostItemSheet(context, item),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(10),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(alpha: 0.3),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.search_rounded, color: Colors.white, size: 16),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Respond / Check Car',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (item.isReturned)
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.shade50,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.teal.shade200),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.verified_rounded, color: Colors.teal.shade700, size: 16),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'Item Returned • Handover Closed',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.teal.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: Text(
+                            'Marked not found in car',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: item.statusColor,
+                            ),
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),
