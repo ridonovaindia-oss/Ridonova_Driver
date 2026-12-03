@@ -219,6 +219,18 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
     );
   }
 
+  String _formatDate(String isoString) {
+    if (isoString.isEmpty) return '';
+    try {
+      final dt = DateTime.parse(isoString).toLocal();
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      final day = dt.day.toString().padLeft(2, '0');
+      return '$day ${months[dt.month - 1]} ${dt.year}';
+    } catch (_) {
+      return isoString.length >= 10 ? isoString.substring(0, 10) : isoString;
+    }
+  }
+
   Widget _buildLostItemCard(DriverLostItemModel item) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -248,34 +260,42 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
               borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Text(item.categoryEmoji, style: const TextStyle(fontSize: 22)),
-                    const SizedBox(width: 8),
-                    Text(
-                      item.categoryDisplayName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppColors.textPrimary,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Text(item.categoryEmoji, style: const TextStyle(fontSize: 22)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          item.categoryDisplayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: item.statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: item.statusColor.withValues(alpha: 0.3)),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: item.statusColor.withValues(alpha: 0.35)),
                   ),
                   child: Text(
                     item.statusDisplayName.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: item.statusColor,
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
                     ),
@@ -290,24 +310,28 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Ride ID & Date
+                // Ride ID & Date (overflow-safe)
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Ride #${item.rideId}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.secondary,
+                    Expanded(
+                      child: Text(
+                        'Ride #${item.rideId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.secondary,
+                        ),
                       ),
                     ),
-                    Text(
-                      item.reportedAt.isNotEmpty
-                          ? (item.reportedAt.length >= 10 ? item.reportedAt.substring(0, 10) : item.reportedAt)
-                          : '',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                    ),
+                    if (item.reportedAt.isNotEmpty) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        _formatDate(item.reportedAt),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+                      ),
+                    ],
                   ],
                 ),
 
@@ -418,20 +442,27 @@ class _DriverLostItemsScreenState extends ConsumerState<DriverLostItemsScreen>
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
+                            color: item.isFound ? const Color(0xFF16A34A) : const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                            border: Border.all(
+                              color: item.isFound ? const Color(0xFF16A34A) : const Color(0xFFCBD5E1),
+                            ),
                           ),
-                          child: const Row(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.phone_rounded, color: AppColors.secondary, size: 16),
-                              SizedBox(width: 6),
+                              Icon(
+                                Icons.phone_rounded,
+                                color: item.isFound ? Colors.white : AppColors.secondary,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
                               Text(
                                 'Call Passenger',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.secondary,
+                                  color: item.isFound ? Colors.white : AppColors.secondary,
                                 ),
                               ),
                             ],
