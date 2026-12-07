@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_flushbar.dart';
+import '../../core/utils/document_upload_helper.dart';
 import '../auth/auth_provider.dart';
 import '../auth/widgets/gmail_verification_dialog.dart';
 import '../vehicle/vehicle_details_screen.dart';
@@ -92,7 +93,7 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (BuildContext context) {
+      builder: (BuildContext sheetContext) {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 16.0),
@@ -109,21 +110,38 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                   leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
                   title: const Text('Take Photo with Camera'),
                   onTap: () async {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
                     try {
                       final picker = ImagePicker();
-                      final XFile? photo = await picker.pickImage(source: ImageSource.camera, imageQuality: 60);
+                      final XFile? photo = await picker.pickImage(
+                        source: ImageSource.camera,
+                        maxWidth: DocumentUploadHelper.pickerMaxWidth,
+                        maxHeight: DocumentUploadHelper.pickerMaxHeight,
+                        imageQuality: DocumentUploadHelper.pickerImageQuality,
+                      );
                       if (photo != null) {
-                        final bytes = await photo.readAsBytes();
-                        final base64Str = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                        onPicked(base64Str, photo.name);
+                        final rawBytes = await photo.readAsBytes();
+                        final prepared = await DocumentUploadHelper.prepareImage(
+                          bytes: rawBytes,
+                          fileName: photo.name,
+                          isProfilePhoto: isImageOnly,
+                        );
+                        onPicked(prepared.base64DataUri, '${prepared.fileName} (${prepared.formattedCompressedSize})');
                         if (mounted) {
-                          AppFlushbar.success(context, title: 'Photo Captured', message: '$title compressed & uploaded!');
+                          AppFlushbar.success(
+                            context,
+                            title: 'Photo Ready',
+                            message: '$title compressed (${prepared.formattedOriginalSize} → ${prepared.formattedCompressedSize})',
+                          );
                         }
+                      }
+                    } on DocumentUploadException catch (e) {
+                      if (mounted) {
+                        AppFlushbar.error(context, title: 'Image Too Large', message: e.message);
                       }
                     } catch (e) {
                       if (mounted) {
-                        AppFlushbar.error(context, title: 'Camera Error', message: 'Failed to capture photo');
+                        AppFlushbar.error(context, title: 'Camera Error', message: 'Failed to capture and compress photo. Please try again.');
                       }
                     }
                   },
@@ -132,23 +150,38 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                   leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
                   title: const Text('Choose Image from Gallery'),
                   onTap: () async {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
                     try {
                       final picker = ImagePicker();
-                      final XFile? image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 60);
+                      final XFile? image = await picker.pickImage(
+                        source: ImageSource.gallery,
+                        maxWidth: DocumentUploadHelper.pickerMaxWidth,
+                        maxHeight: DocumentUploadHelper.pickerMaxHeight,
+                        imageQuality: DocumentUploadHelper.pickerImageQuality,
+                      );
                       if (image != null) {
-                        final bytes = await image.readAsBytes();
-                        final extension = image.name.split('.').last.toLowerCase();
-                        final mime = extension == 'png' ? 'image/png' : 'image/jpeg';
-                        final base64Str = 'data:$mime;base64,${base64Encode(bytes)}';
-                        onPicked(base64Str, image.name);
+                        final rawBytes = await image.readAsBytes();
+                        final prepared = await DocumentUploadHelper.prepareImage(
+                          bytes: rawBytes,
+                          fileName: image.name,
+                          isProfilePhoto: isImageOnly,
+                        );
+                        onPicked(prepared.base64DataUri, '${prepared.fileName} (${prepared.formattedCompressedSize})');
                         if (mounted) {
-                          AppFlushbar.success(context, title: 'Image Uploaded', message: '$title compressed & selected!');
+                          AppFlushbar.success(
+                            context,
+                            title: 'Image Ready',
+                            message: '$title compressed (${prepared.formattedOriginalSize} → ${prepared.formattedCompressedSize})',
+                          );
                         }
+                      }
+                    } on DocumentUploadException catch (e) {
+                      if (mounted) {
+                        AppFlushbar.error(context, title: 'Image Too Large', message: e.message);
                       }
                     } catch (e) {
                       if (mounted) {
-                        AppFlushbar.error(context, title: 'Gallery Error', message: 'Failed to select image');
+                        AppFlushbar.error(context, title: 'Gallery Error', message: 'Failed to select and compress image. Please try again.');
                       }
                     }
                   },
@@ -158,7 +191,7 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                     leading: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.primary),
                     title: const Text('Choose PDF / Document File'),
                     onTap: () async {
-                      Navigator.pop(context);
+                      Navigator.pop(sheetContext);
                       try {
                         final result = await FilePicker.platform.pickFiles(
                           type: FileType.custom,
@@ -169,18 +202,34 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                           final file = result.files.first;
                           final bytes = file.bytes ?? (file.path != null ? await File(file.path!).readAsBytes() : null);
                           if (bytes != null) {
-                            final ext = file.extension?.toLowerCase() ?? 'pdf';
-                            final mime = ext == 'pdf' ? 'application/pdf' : (ext == 'png' ? 'image/png' : 'image/jpeg');
-                            final base64Str = 'data:$mime;base64,${base64Encode(bytes)}';
-                            onPicked(base64Str, file.name);
+                            final prepared = await DocumentUploadHelper.prepareDocument(
+                              bytes: bytes,
+                              fileName: file.name,
+                              extension: file.extension,
+                              isProfilePhoto: isImageOnly,
+                            );
+                            onPicked(prepared.base64DataUri, '${prepared.fileName} (${prepared.formattedCompressedSize})');
                             if (mounted) {
-                              AppFlushbar.success(context, title: 'Document Uploaded', message: '$title document selected!');
+                              final sizeNote = prepared.wasCompressed
+                                  ? 'compressed (${prepared.formattedOriginalSize} → ${prepared.formattedCompressedSize})'
+                                  : 'selected (${prepared.formattedCompressedSize})';
+                              AppFlushbar.success(context, title: 'Document Ready', message: '$title $sizeNote');
                             }
                           }
                         }
+                      } on DocumentUploadException catch (e) {
+                        if (mounted) {
+                          AppFlushbar.show(
+                            context: context,
+                            title: 'File Too Large',
+                            message: e.message,
+                            type: FlushbarType.error,
+                            duration: const Duration(seconds: 5),
+                          );
+                        }
                       } catch (e) {
                         if (mounted) {
-                          AppFlushbar.error(context, title: 'File Error', message: 'Failed to pick document');
+                          AppFlushbar.error(context, title: 'File Error', message: 'Failed to pick or compress document. Please try again.');
                         }
                       }
                     },
@@ -239,7 +288,14 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
         AppFlushbar.success(context, title: 'KYC Submitted', message: 'KYC details & documents saved successfully!');
         Navigator.push(context, MaterialPageRoute(builder: (_) => const VehicleDetailsScreen()));
       } else if (mounted) {
-        AppFlushbar.error(context, title: 'Submission Error', message: 'Failed to submit KYC details. Please check fields.');
+        final errorMsg = ref.read(kycProvider).errorMessage ?? 'Failed to submit KYC details. Please try again.';
+        AppFlushbar.show(
+          context: context,
+          title: 'KYC Submission Failed',
+          message: errorMsg,
+          type: FlushbarType.error,
+          duration: const Duration(seconds: 5),
+        );
       }
     } else {
       AppFlushbar.warning(context, title: 'Incomplete Form', message: 'Please fill all required KYC fields correctly.');
@@ -397,24 +453,32 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _emailController,
+                      readOnly: ref.watch(authProvider).user?.isEmailVerified == true,
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
                         labelText: 'Gmail Address *',
                         hintText: 'e.g. ramesh@gmail.com',
                         prefixIcon: const Icon(Icons.email_outlined),
                         suffixIcon: TextButton(
-                          onPressed: () async {
-                            final verified = await GmailVerificationSheet.show(
-                              context,
-                              initialEmail: _emailController.text.trim(),
-                            );
-                            if (verified != null && mounted) {
-                              setState(() {
-                                _emailController.text = verified;
-                              });
-                              await ref.read(authProvider.notifier).fetchProfile();
-                            }
-                          },
+                          onPressed: ref.watch(authProvider).user?.isEmailVerified == true
+                              ? null
+                              : () async {
+                                  final verified = await GmailVerificationSheet.show(
+                                    context,
+                                    initialEmail: _emailController.text.trim(),
+                                  );
+                                  if (verified != null && mounted) {
+                                    setState(() {
+                                      _emailController.text = verified;
+                                    });
+                                    AppFlushbar.success(
+                                      context,
+                                      title: 'Gmail Verified',
+                                      message: '$verified is now verified on your captain account.',
+                                    );
+                                    await ref.read(authProvider.notifier).fetchProfile();
+                                  }
+                                },
                           child: Text(
                             ref.watch(authProvider).user?.isEmailVerified == true
                                 ? 'Verified ✓'
@@ -703,7 +767,7 @@ class _KycDetailsScreenState extends ConsumerState<KycDetailsScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  isUploaded ? (fileName ?? 'Document Uploaded') : 'PDF or Image (Max 5MB)',
+                  isUploaded ? (fileName ?? 'Document Ready') : 'Photo (auto-compressed) or PDF (Max 350KB)',
                   style: TextStyle(
                     fontSize: 11,
                     color: isUploaded ? AppColors.success : AppColors.textSecondary,

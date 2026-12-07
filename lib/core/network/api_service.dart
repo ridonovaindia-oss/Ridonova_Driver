@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'api_error_parser.dart';
 import 'dio_client.dart';
 import 'token_storage.dart';
 
@@ -57,11 +58,24 @@ class ApiService {
 
       final response = await dio.request(endpoint, data: data, queryParameters: queryParameters, options: options);
 
+      // Guard against reverse-proxy HTML error pages returned with unexpected status
+      if (response.data is String && ApiErrorParser.looksLikeHtml(response.data as String)) {
+        return ApiResponse.failure(
+          ApiErrorParser.parseHttpError(
+            statusCode: response.statusCode,
+            responseData: response.data,
+            statusMessage: response.statusMessage,
+          ),
+          statusCode: response.statusCode,
+          data: response.data,
+        );
+      }
+
       return ApiResponse.success(response.data, statusCode: response.statusCode);
     } on DioException catch (e) {
       return _handleDioError(e);
     } catch (e) {
-      return ApiResponse.failure('An unexpected error occurred: ${e.toString()}');
+      return ApiResponse.failure('An unexpected error occurred. Please try again.');
     }
   }
 
@@ -103,27 +117,11 @@ class ApiService {
   }
 
   ApiResponse _handleDioError(DioException error) {
-    switch (error.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-        return ApiResponse.failure('Connection timed out. Please check your internet connection.', statusCode: error.response?.statusCode, data: error.response?.data);
-      case DioExceptionType.badResponse:
-        final statusCode = error.response?.statusCode;
-        final responseData = error.response?.data;
-        String serverMessage = 'Server error occurred';
-        if (responseData is Map) {
-          serverMessage = (responseData['message'] ?? responseData['error'] ?? error.response?.statusMessage ?? 'Server error occurred').toString();
-        } else if (responseData is String && responseData.isNotEmpty) {
-          serverMessage = responseData;
-        }
-        return ApiResponse.failure(serverMessage, statusCode: statusCode, data: responseData);
-      case DioExceptionType.cancel:
-        return ApiResponse.failure('Request was cancelled.');
-      case DioExceptionType.connectionError:
-        return ApiResponse.failure('No internet connection available.');
-      default:
-        return ApiResponse.failure('Something went wrong. Please try again.');
-    }
+    final friendlyMessage = ApiErrorParser.parseDioException(error);
+    return ApiResponse.failure(
+      friendlyMessage,
+      statusCode: error.response?.statusCode,
+      data: error.response?.data,
+    );
   }
 }

@@ -238,7 +238,12 @@ class WalletNotifier extends StateNotifier<WalletState> {
 
       return result;
     } else {
-      final dynamic raw = response.data is String ? jsonDecode(response.data) : response.data;
+      dynamic raw;
+      try {
+        raw = response.data is String ? jsonDecode(response.data) : response.data;
+      } catch (_) {
+        raw = null;
+      }
       final Map<String, dynamic> errorPayload = (raw is Map) ? Map<String, dynamic>.from(raw) : {};
 
       final String? parsedCode = (errorPayload['code'] ??

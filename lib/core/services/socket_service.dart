@@ -30,6 +30,10 @@ class SocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _lostItemUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _subscriptionActivatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _subscriptionPlansUpdatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _chatMessageController =
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _chatTypingController =
@@ -46,6 +50,8 @@ class SocketService {
   Stream<Map<String, dynamic>> get payoutStatusUpdatedStream => _payoutStatusUpdatedController.stream;
   Stream<Map<String, dynamic>> get lostItemReportedStream => _lostItemReportedController.stream;
   Stream<Map<String, dynamic>> get lostItemUpdatedStream => _lostItemUpdatedController.stream;
+  Stream<Map<String, dynamic>> get subscriptionActivatedStream => _subscriptionActivatedController.stream;
+  Stream<Map<String, dynamic>> get subscriptionPlansUpdatedStream => _subscriptionPlansUpdatedController.stream;
   Stream<Map<String, dynamic>> get chatMessageUpdates => _chatMessageController.stream;
   Stream<Map<String, dynamic>> get chatTypingUpdates => _chatTypingController.stream;
   Stream<Map<String, dynamic>> get chatReadUpdates => _chatReadController.stream;
@@ -228,6 +234,20 @@ class SocketService {
 
     _socket!.on('chat:read', handleChatRead);
     _socket!.on('chat_read', handleChatRead);
+
+    // Handle driver subscription activation & live plan updates from Admin Panel
+    _socket!.on('subscription_activated', (data) {
+      dev.log('Received subscription_activated event: $data', name: 'SocketService');
+      if (data != null && data is Map) {
+        _subscriptionActivatedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('subscription:plans_updated', (data) {
+      dev.log('Received subscription:plans_updated event: $data', name: 'SocketService');
+      if (data != null && data is Map) {
+        _subscriptionPlansUpdatedController.add(Map<String, dynamic>.from(data));
+      }
+    });
 
     _socket!.connect();
   }

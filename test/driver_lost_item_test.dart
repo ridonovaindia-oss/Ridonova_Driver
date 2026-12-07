@@ -13,9 +13,14 @@ class MockDriverLostItemRepository implements IDriverLostItemRepository {
   List<DriverLostItemModel> mockItems = [];
 
   @override
-  Future<ApiResponse> getDriverLostItems({String? status, String? token}) async {
+  Future<ApiResponse> getDriverLostItems({
+    String? status,
+    String? token,
+  }) async {
     if (!shouldSucceed) {
-      return ApiResponse.failure(mockErrorMessage ?? 'Failed to load lost items');
+      return ApiResponse.failure(
+        mockErrorMessage ?? 'Failed to load lost items',
+      );
     }
     return ApiResponse.success({
       'success': true,
@@ -216,58 +221,74 @@ void main() {
       expect(notifier.state.errorMessage, isNull);
     });
 
-    test('submitResponse updates item status to driver_found and decrements pendingCount', () async {
-      await notifier.loadLostItems();
-      expect(notifier.state.pendingCount, 1);
+    test(
+      'submitResponse updates item status to driver_found and decrements pendingCount',
+      () async {
+        await notifier.loadLostItems();
+        expect(notifier.state.pendingCount, 1);
 
-      final success = await notifier.submitResponse(
-        'lost-1',
-        found: true,
-        note: 'Found in boot',
-      );
+        final success = await notifier.submitResponse(
+          'lost-1',
+          found: true,
+          note: 'Found in boot',
+        );
 
-      expect(success, true);
-      expect(notifier.state.pendingCount, 0);
-      final updatedItem = notifier.state.items.firstWhere((e) => e.id == 'lost-1');
-      expect(updatedItem.status, 'driver_found');
-      expect(updatedItem.driverFound, true);
-      expect(updatedItem.driverNote, 'Found in boot');
-      expect(notifier.state.successMessage, contains('Marked as Found'));
-    });
+        expect(success, true);
+        expect(notifier.state.pendingCount, 0);
+        final updatedItem = notifier.state.items.firstWhere(
+          (e) => e.id == 'lost-1',
+        );
+        expect(updatedItem.status, 'driver_found');
+        expect(updatedItem.driverFound, true);
+        expect(updatedItem.driverNote, 'Found in boot');
+        expect(notifier.state.successMessage, contains('Marked as Found'));
+      },
+    );
 
-    test('submitResponse updates item status to driver_not_found when not found', () async {
-      await notifier.loadLostItems();
+    test(
+      'submitResponse updates item status to driver_not_found when not found',
+      () async {
+        await notifier.loadLostItems();
 
-      final success = await notifier.submitResponse(
-        'lost-1',
-        found: false,
-        note: 'Checked thoroughly, not found',
-      );
+        final success = await notifier.submitResponse(
+          'lost-1',
+          found: false,
+          note: 'Checked thoroughly, not found',
+        );
 
-      expect(success, true);
-      expect(notifier.state.pendingCount, 0);
-      final updatedItem = notifier.state.items.firstWhere((e) => e.id == 'lost-1');
-      expect(updatedItem.status, 'driver_not_found');
-      expect(updatedItem.driverFound, false);
-    });
+        expect(success, true);
+        expect(notifier.state.pendingCount, 0);
+        final updatedItem = notifier.state.items.firstWhere(
+          (e) => e.id == 'lost-1',
+        );
+        expect(updatedItem.status, 'driver_not_found');
+        expect(updatedItem.driverFound, false);
+      },
+    );
 
-    test('handleIncomingReport socket event adds new item and increments pendingCount', () {
-      final initialCount = notifier.state.pendingCount;
+    test(
+      'handleIncomingReport socket event adds new item and increments pendingCount',
+      () {
+        final initialCount = notifier.state.pendingCount;
 
-      final incomingPayload = {
-        'id': 'lost-new-socket',
-        'rideId': 'R-300',
-        'category': 'documents',
-        'description': 'Important office file folder',
-        'status': 'reported',
-        'reportedAt': '2026-11-15T14:00:00Z',
-      };
+        final incomingPayload = {
+          'id': 'lost-new-socket',
+          'rideId': 'R-300',
+          'category': 'documents',
+          'description': 'Important office file folder',
+          'status': 'reported',
+          'reportedAt': '2026-11-15T14:00:00Z',
+        };
 
-      notifier.handleIncomingReport(incomingPayload);
+        notifier.handleIncomingReport(incomingPayload);
 
-      expect(notifier.state.items.any((e) => e.id == 'lost-new-socket'), true);
-      expect(notifier.state.pendingCount, initialCount + 1);
-    });
+        expect(
+          notifier.state.items.any((e) => e.id == 'lost-new-socket'),
+          true,
+        );
+        expect(notifier.state.pendingCount, initialCount + 1);
+      },
+    );
 
     test('handleStatusUpdate socket event updates existing item status', () {
       final updatePayload = {
@@ -278,87 +299,95 @@ void main() {
 
       notifier.handleStatusUpdate(updatePayload);
 
-      final updatedItem = notifier.state.items.firstWhere((e) => e.id == 'lost-1');
+      final updatedItem = notifier.state.items.firstWhere(
+        (e) => e.id == 'lost-1',
+      );
       expect(updatedItem.status, 'returned');
       expect(updatedItem.isReturned, true);
     });
   });
 
   group('DriverLostItemsScreen UI Widget Tests', () {
-    testWidgets('Renders DriverLostItemsScreen with pending inquiry card and responds',
-        (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(800, 1000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'Renders DriverLostItemsScreen with pending inquiry card and responds',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      final mockRepo = MockDriverLostItemRepository();
-      mockRepo.mockItems = [
-        DriverLostItemModel(
-          id: 'lost-w1',
-          rideId: 'R-777',
-          category: 'phone',
-          description: 'Left red iPhone on rear seat',
-          contactPhone: '9876543210',
-          status: 'reported',
-          pickupAddress: 'Sector 62, Noida',
-          dropoffAddress: 'Indirapuram, Ghaziabad',
-          reportedAt: '2026-11-15T12:00:00Z',
-        ),
-      ];
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            driverLostItemRepositoryProvider.overrideWithValue(mockRepo),
-          ],
-          child: const MaterialApp(
-            home: DriverLostItemsScreen(),
+        final mockRepo = MockDriverLostItemRepository();
+        mockRepo.mockItems = [
+          DriverLostItemModel(
+            id: 'lost-w1',
+            rideId: 'R-777',
+            category: 'phone',
+            description: 'Left red iPhone on rear seat',
+            contactPhone: '9876543210',
+            status: 'reported',
+            pickupAddress: 'Sector 62, Noida',
+            dropoffAddress: 'Indirapuram, Ghaziabad',
+            reportedAt: '2026-11-15T12:00:00Z',
           ),
-        ),
-      );
+        ];
 
-      // Settle initial load
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              driverLostItemRepositoryProvider.overrideWithValue(mockRepo),
+            ],
+            child: const MaterialApp(home: DriverLostItemsScreen()),
+          ),
+        );
 
-      // Verify screen header and tabs
-      expect(find.text('Lost & Found Items'), findsOneWidget);
-      expect(find.text('Action Needed'), findsOneWidget);
-      expect(find.text('History / All'), findsOneWidget);
+        // Settle initial load
+        await tester.pumpAndSettle();
 
-      // Verify item card details
-      expect(find.text('Phone'), findsOneWidget);
-      expect(find.text('Ride #R-777'), findsOneWidget);
-      expect(find.text('ACTION REQUIRED'), findsOneWidget);
-      expect(find.text('Left red iPhone on rear seat'), findsOneWidget);
-      expect(find.text('Respond / Check Car'), findsOneWidget);
+        // Verify screen header and tabs
+        expect(find.text('Lost & Found Items'), findsOneWidget);
+        expect(find.text('Action Needed'), findsOneWidget);
+        expect(find.text('History / All'), findsOneWidget);
 
-      // Tap on Respond / Check Car
-      await tester.tap(find.text('Respond / Check Car'));
-      await tester.pumpAndSettle();
+        // Verify item card details
+        expect(find.text('Phone'), findsOneWidget);
+        expect(find.text('Ride #R-777'), findsOneWidget);
+        expect(find.text('ACTION REQUIRED'), findsOneWidget);
+        expect(find.text('Left red iPhone on rear seat'), findsOneWidget);
+        expect(find.text('Respond / Check Car'), findsOneWidget);
 
-      // Verify Respond Bottom Sheet is displayed
-      expect(find.text('Lost Item Inquiry'), findsOneWidget);
-      expect(find.text('Did you find this item in your vehicle?'), findsOneWidget);
-      expect(find.text('Yes, I Found It'), findsOneWidget);
-      expect(find.text('No, Not in Car'), findsOneWidget);
+        // Tap on Respond / Check Car
+        await tester.tap(find.text('Respond / Check Car'));
+        await tester.pumpAndSettle();
 
-      // Select "Yes, I Found It"
-      await tester.tap(find.text('Yes, I Found It'));
-      await tester.pumpAndSettle();
+        // Verify Respond Bottom Sheet is displayed
+        expect(find.text('Lost Item Inquiry'), findsOneWidget);
+        expect(
+          find.text('Did you find this item in your vehicle?'),
+          findsOneWidget,
+        );
+        expect(find.text('Yes, I Found It'), findsOneWidget);
+        expect(find.text('No, Not in Car'), findsOneWidget);
 
-      // Verify Handover Note input appears
-      expect(find.text('Handover Note for Passenger (Optional)'), findsOneWidget);
-      expect(find.text('CONFIRM & NOTIFY PASSENGER'), findsOneWidget);
+        // Select "Yes, I Found It"
+        await tester.tap(find.text('Yes, I Found It'));
+        await tester.pumpAndSettle();
 
-      // Tap confirm button
-      await tester.tap(find.text('CONFIRM & NOTIFY PASSENGER'));
-      await tester.pumpAndSettle();
+        // Verify Handover Note input appears
+        expect(
+          find.text('Handover Note for Passenger (Optional)'),
+          findsOneWidget,
+        );
+        expect(find.text('CONFIRM & NOTIFY PASSENGER'), findsOneWidget);
 
-      // Bottom sheet closes
-      expect(find.text('Lost Item Inquiry'), findsNothing);
-    });
+        // Tap confirm button
+        await tester.tap(find.text('CONFIRM & NOTIFY PASSENGER'));
+        await tester.pumpAndSettle();
+
+        // Bottom sheet closes
+        expect(find.text('Lost Item Inquiry'), findsNothing);
+      },
+    );
   });
 }

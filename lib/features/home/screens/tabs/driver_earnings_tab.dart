@@ -9,6 +9,8 @@ import '../../../wallet/presentation/widgets/cashout_bottom_sheet.dart';
 import '../../../wallet/presentation/widgets/pay_dues_bottom_sheet.dart';
 import '../../../wallet/wallet_provider.dart';
 import '../../../wallet/wallet_model.dart';
+import '../../../subscription/subscription_provider.dart';
+import '../../../subscription/presentation/subscription_plans_screen.dart';
 
 class DriverEarningsTab extends ConsumerStatefulWidget {
   const DriverEarningsTab({super.key});
@@ -25,6 +27,7 @@ class _DriverEarningsTabState extends ConsumerState<DriverEarningsTab> {
       ref.read(walletProvider.notifier).fetchWalletEarnings();
       ref.read(walletProvider.notifier).fetchPayouts();
       ref.read(walletProvider.notifier).fetchTransactions();
+      ref.read(subscriptionProvider.notifier).fetchPlans();
     });
   }
 
@@ -33,6 +36,9 @@ class _DriverEarningsTabState extends ConsumerState<DriverEarningsTab> {
     final walletState = ref.watch(walletProvider);
     final wallet = walletState.wallet;
     final kycData = ref.watch(kycProvider).kycData;
+    final subState = ref.watch(subscriptionProvider);
+    final activeSub = subState.currentSubscription;
+    final hasActiveSub = subState.hasActiveSubscription;
 
     final kycStatus = wallet.kycStatus.isNotEmpty
         ? wallet.kycStatus
@@ -70,6 +76,7 @@ class _DriverEarningsTabState extends ConsumerState<DriverEarningsTab> {
               ref.read(walletProvider.notifier).fetchWalletEarnings();
               ref.read(walletProvider.notifier).fetchPayouts();
               ref.read(walletProvider.notifier).fetchTransactions();
+              ref.read(subscriptionProvider.notifier).fetchPlans();
             },
           ),
         ],
@@ -81,6 +88,7 @@ class _DriverEarningsTabState extends ConsumerState<DriverEarningsTab> {
               ref.read(walletProvider.notifier).fetchWalletEarnings(),
               ref.read(walletProvider.notifier).fetchPayouts(),
               ref.read(walletProvider.notifier).fetchTransactions(),
+              ref.read(subscriptionProvider.notifier).fetchPlans(),
             ]);
           },
           child: SingleChildScrollView(
@@ -431,6 +439,88 @@ class _DriverEarningsTabState extends ConsumerState<DriverEarningsTab> {
                       ),
                     ),
                   ],
+                ),
+
+                // Zero Commission Subscription Pass Card
+                InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const SubscriptionPlansScreen(),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: hasActiveSub
+                            ? const [Color(0xFF065F46), Color(0xFF047857)]
+                            : const [AppColors.secondary, Color(0xFF1A4D9B)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            hasActiveSub
+                                ? Icons.verified_rounded
+                                : Icons.workspace_premium_rounded,
+                            color: hasActiveSub
+                                ? Colors.greenAccent
+                                : Colors.amberAccent,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                hasActiveSub && activeSub != null
+                                    ? '${activeSub.planName} (${activeSub.remainingDays}d left)'
+                                    : 'Zero Commission Pass',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                hasActiveSub
+                                    ? '0% platform commission active · Tap to extend'
+                                    : 'Save ${subState.defaultCommissionPercent.toStringAsFixed(0)}% commission on rides · View Plans',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
 
                 // Zero Commission Transparency Notice

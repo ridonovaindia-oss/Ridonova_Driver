@@ -91,6 +91,12 @@ class ApiConstants {
   static String driverRespondLostItem(String id) => '/driver/lost-items/$id/respond';
   static String driverReturnLostItem(String id) => '/driver/lost-items/$id/return';
 
+  // Driver Subscriptions (Zero-Commission Plans — Razorpay Only)
+  static const String driverSubscriptionPlans = '/driver/subscriptions/plans';
+  static const String driverSubscriptionCurrent = '/driver/subscriptions/current';
+  static const String driverSubscriptionCreateOrder = '/driver/subscriptions/create-order';
+  static const String driverSubscriptionVerify = '/driver/subscriptions/verify';
+
   // Account Deletion
   static const String deletionReasons = '/driver/account/deletion-reasons';
   static const String deleteAccount = '/driver/account';

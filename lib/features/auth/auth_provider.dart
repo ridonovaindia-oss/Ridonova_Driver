@@ -206,6 +206,22 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(status: AuthStatus.unauthenticated, isSessionLoaded: true);
   }
 
+  /// Immediately marks the driver's Gmail as verified in local state & cache
+  /// after OTP verification succeeds (before full profile refresh completes).
+  Future<void> markEmailVerified(String verifiedEmail) async {
+    final currentUser = state.user;
+    if (currentUser == null) return;
+    final updatedUser = currentUser.copyWith(
+      email: verifiedEmail.trim().toLowerCase(),
+      isEmailVerified: true,
+    );
+    state = state.copyWith(user: updatedUser);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_json', jsonEncode(updatedUser.toJson()));
+    } catch (_) {}
+  }
+
   /// Fetches latest driver profile from server using GET /api/driver/profile,
   /// extracting profile, driver (KYC), and vehicle from response['data'].
   Future<bool> fetchProfile() async {

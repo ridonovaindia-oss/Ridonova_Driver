@@ -10,6 +10,8 @@ import '../../lost_items/providers/driver_lost_item_provider.dart';
 import '../../wallet/presentation/screens/payout_history_screen.dart';
 import '../../wallet/presentation/widgets/tip_received_dialog.dart';
 import '../../wallet/wallet_provider.dart';
+import '../../subscription/subscription_provider.dart';
+import '../../subscription/presentation/subscription_plans_screen.dart';
 import 'tabs/driver_earnings_tab.dart';
 import 'tabs/driver_map_home_tab.dart';
 import 'tabs/driver_profile_tab.dart';
@@ -32,6 +34,8 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
   StreamSubscription? _notifSub;
   StreamSubscription? _lostItemReportedSub;
   StreamSubscription? _lostItemUpdatedSub;
+  StreamSubscription? _subscriptionActivatedSub;
+  StreamSubscription? _subscriptionPlansUpdatedSub;
 
   final List<Widget> _tabs = const [
     DriverMapHomeTab(),
@@ -147,6 +151,16 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
       ref.read(driverLostItemProvider.notifier).handleStatusUpdate(data);
     });
 
+    // 4b. Realtime Driver Subscription Events
+    _subscriptionActivatedSub = SocketService().subscriptionActivatedStream.listen((data) {
+      if (!mounted) return;
+      ref.read(subscriptionProvider.notifier).applyLiveActivation(data);
+    });
+    _subscriptionPlansUpdatedSub = SocketService().subscriptionPlansUpdatedStream.listen((data) {
+      if (!mounted) return;
+      ref.read(subscriptionProvider.notifier).applyLivePlansUpdate(data);
+    });
+
     // 5. FCM Push Notification Tap Stream
     _notifSub = NotificationService().notificationDataStream.listen((data) {
       if (!mounted) return;
@@ -205,6 +219,12 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
             builder: (_) => PayoutHistoryScreen(highlightPayoutId: payoutId),
           ),
         );
+      } else if (type == 'SUBSCRIPTION_ACTIVATED' || type == 'subscription_activated') {
+        ref.read(subscriptionProvider.notifier).fetchPlans();
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const SubscriptionPlansScreen()),
+        );
       }
     });
   }
@@ -217,6 +237,8 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     _notifSub?.cancel();
     _lostItemReportedSub?.cancel();
     _lostItemUpdatedSub?.cancel();
+    _subscriptionActivatedSub?.cancel();
+    _subscriptionPlansUpdatedSub?.cancel();
     super.dispose();
   }
 

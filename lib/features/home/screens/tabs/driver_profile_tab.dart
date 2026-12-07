@@ -18,6 +18,8 @@ import '../../../lost_items/presentation/driver_lost_items_screen.dart';
 import '../../../lost_items/providers/driver_lost_item_provider.dart';
 import '../../../wallet/wallet_provider.dart';
 import '../../../wallet/presentation/widgets/bank_details_sheet.dart';
+import '../../../subscription/subscription_provider.dart';
+import '../../../subscription/presentation/subscription_plans_screen.dart';
 
 class DriverProfileTab extends ConsumerStatefulWidget {
   const DriverProfileTab({super.key});
@@ -40,6 +42,7 @@ class _DriverProfileTabState extends ConsumerState<DriverProfileTab> {
     await Future.wait([
       ref.read(authProvider.notifier).fetchProfile(),
       ref.read(walletProvider.notifier).fetchWalletEarnings(),
+      ref.read(subscriptionProvider.notifier).fetchCurrentSubscription(),
     ]);
   }
 
@@ -51,6 +54,9 @@ class _DriverProfileTabState extends ConsumerState<DriverProfileTab> {
     final walletState = ref.watch(walletProvider);
     final emergencyState = ref.watch(emergencyContactsProvider);
     final lostItemState = ref.watch(driverLostItemProvider);
+    final subState = ref.watch(subscriptionProvider);
+    final activeSub = subState.currentSubscription;
+    final hasActiveSub = subState.hasActiveSubscription;
 
     final kyc = kycState.kycData;
     final vehicle = vehicleState.vehicleData;
@@ -247,29 +253,60 @@ class _DriverProfileTabState extends ConsumerState<DriverProfileTab> {
                             ),
                             if (displayEmail.isNotEmpty) ...[
                               const SizedBox(height: 2),
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      displayEmail,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondary,
+                              GestureDetector(
+                                onTap: authState.user?.isEmailVerified == true
+                                    ? null
+                                    : () async {
+                                        final verified = await GmailVerificationSheet.show(
+                                          context,
+                                          initialEmail: displayEmail,
+                                        );
+                                        if (verified != null && mounted) {
+                                          AppFlushbar.success(
+                                            context,
+                                            title: 'Gmail Verified',
+                                            message: '$verified is now verified on your captain account.',
+                                          );
+                                          await _refreshProfileData();
+                                        }
+                                      },
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        displayEmail,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    authState.user?.isEmailVerified == true
-                                        ? Icons.verified_rounded
-                                        : Icons.error_outline_rounded,
-                                    size: 14,
-                                    color: authState.user?.isEmailVerified == true
-                                        ? AppColors.success
-                                        : Colors.orange,
-                                  ),
-                                ],
+                                    const SizedBox(width: 6),
+                                    if (authState.user?.isEmailVerified == true)
+                                      const Icon(
+                                        Icons.verified_rounded,
+                                        size: 14,
+                                        color: AppColors.success,
+                                      )
+                                    else
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: Colors.orange.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: const Text(
+                                          'Verify',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.orange,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ],
                             const SizedBox(height: 6),
@@ -589,6 +626,52 @@ class _DriverProfileTabState extends ConsumerState<DriverProfileTab> {
                 child: Column(
                   children: [
                     ListTile(
+                      leading: Icon(
+                        Icons.workspace_premium_rounded,
+                        color: hasActiveSub ? AppColors.success : AppColors.primary,
+                      ),
+                      title: const Text(
+                        'Zero Commission Pass (Subscriptions)',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        hasActiveSub && activeSub != null
+                            ? '${activeSub.planName} • ${activeSub.remainingDays} days remaining'
+                            : 'Keep 100% ride fare • Pay securely via Razorpay',
+                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                      ),
+                      trailing: hasActiveSub
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppColors.success.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'ACTIVE',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            )
+                          : const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 15,
+                              color: AppColors.primary,
+                            ),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SubscriptionPlansScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
                       leading: const Icon(
                         Icons.account_balance_rounded,
                         color: AppColors.secondary,
@@ -633,19 +716,49 @@ class _DriverProfileTabState extends ConsumerState<DriverProfileTab> {
                                 : 'Verify your @gmail.com address'),
                         style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                       ),
-                      trailing: const Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 14,
-                      ),
-                      onTap: () async {
-                        final verified = await GmailVerificationSheet.show(
-                          context,
-                          initialEmail: displayEmail,
-                        );
-                        if (verified != null && mounted) {
-                          await _refreshProfileData();
-                        }
-                      },
+                      trailing: authState.user?.isEmailVerified == true
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppColors.success.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.verified_rounded, size: 14, color: AppColors.success),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Verified',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.success,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 14,
+                            ),
+                      onTap: authState.user?.isEmailVerified == true
+                          ? null
+                          : () async {
+                              final verified = await GmailVerificationSheet.show(
+                                context,
+                                initialEmail: displayEmail,
+                              );
+                              if (verified != null && mounted) {
+                                AppFlushbar.success(
+                                  context,
+                                  title: 'Gmail Verified',
+                                  message: '$verified is now verified on your captain account.',
+                                );
+                                await _refreshProfileData();
+                              }
+                            },
                     ),
                     const Divider(height: 1),
                     ListTile(
