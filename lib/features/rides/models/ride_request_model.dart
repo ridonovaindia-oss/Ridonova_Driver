@@ -7,6 +7,10 @@ class RideRequestModel {
   final double dropLat;
   final double dropLng;
   final double fare;
+  /// Refund-coupon part of [fare], credited to the captain's wallet by Ridonova (0 for normal rides)
+  final double couponCredit;
+  /// What the rider still pays on a coupon ride (null for normal rides)
+  final double? amountToCollect;
   final String distance;
   final String duration;
   final String riderName;
@@ -31,6 +35,8 @@ class RideRequestModel {
     this.dropLat = 0.0,
     this.dropLng = 0.0,
     this.fare = 0.0,
+    this.couponCredit = 0.0,
+    this.amountToCollect,
     this.distance = '',
     this.duration = '',
     this.riderName = '',
@@ -206,6 +212,9 @@ class RideRequestModel {
             '0.0') ??
         0.0;
 
+    final double couponCreditAmt = double.tryParse(map['couponCredit']?.toString() ?? '') ?? 0.0;
+    final double? amountToCollectAmt = double.tryParse(map['amountToCollect']?.toString() ?? '');
+
     String? otpVal = map['otp']?.toString() ?? map['otp_code']?.toString();
 
     // 🟢 Someone Else Extraction
@@ -228,6 +237,8 @@ class RideRequestModel {
       dropLat: dLat,
       dropLng: dLng,
       fare: fareAmt,
+      couponCredit: couponCreditAmt,
+      amountToCollect: amountToCollectAmt,
       distance: dist,
       duration: dur,
       riderName: rName,
@@ -256,9 +267,15 @@ class RideRequestModel {
       dropLat: other.dropLat != 0.0 ? other.dropLat : dropLat,
       dropLng: other.dropLng != 0.0 ? other.dropLng : dropLng,
       fare: other.fare > 0.0 ? other.fare : fare,
+      couponCredit: other.couponCredit > 0.0 ? other.couponCredit : couponCredit,
+      amountToCollect: other.amountToCollect ?? amountToCollect,
       distance: other.distance.isNotEmpty ? other.distance : distance,
       duration: other.duration.isNotEmpty ? other.duration : duration,
-      riderName: other.riderName.isNotEmpty ? other.riderName : riderName,
+      // 'Customer' is only a placeholder: never let it replace the rider's real name
+      riderName: other.riderName.isNotEmpty &&
+              (other.riderName != 'Customer' || riderName.isEmpty)
+          ? other.riderName
+          : riderName,
       riderPhone: other.riderPhone.isNotEmpty ? other.riderPhone : riderPhone,
       vehicleType: other.vehicleType.isNotEmpty ? other.vehicleType : vehicleType,
       paymentMethod: other.paymentMethod.isNotEmpty ? other.paymentMethod : paymentMethod,
@@ -282,6 +299,8 @@ class RideRequestModel {
       'dropLat': dropLat,
       'dropLng': dropLng,
       'fare': fare,
+      'couponCredit': couponCredit,
+      'amountToCollect': amountToCollect,
       'distance': distance,
       'duration': duration,
       'riderName': riderName,
@@ -307,6 +326,8 @@ class RideRequestModel {
     double? dropLat,
     double? dropLng,
     double? fare,
+    double? couponCredit,
+    double? amountToCollect,
     String? distance,
     String? duration,
     String? riderName,
@@ -330,6 +351,8 @@ class RideRequestModel {
       dropLat: dropLat ?? this.dropLat,
       dropLng: dropLng ?? this.dropLng,
       fare: fare ?? this.fare,
+      couponCredit: couponCredit ?? this.couponCredit,
+      amountToCollect: amountToCollect ?? this.amountToCollect,
       distance: distance ?? this.distance,
       duration: duration ?? this.duration,
       riderName: riderName ?? this.riderName,

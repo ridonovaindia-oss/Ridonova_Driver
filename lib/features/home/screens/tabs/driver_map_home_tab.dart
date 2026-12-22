@@ -1633,6 +1633,10 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
               ],
             ],
           ),
+          if (req.couponCredit > 0) ...[
+            const SizedBox(height: 10),
+            _buildCouponFareNote(req),
+          ],
           const SizedBox(height: 12),
 
           Row(
@@ -1684,10 +1688,10 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
           Row(
             children: [
               Expanded(
-                flex: 1,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     side: const BorderSide(color: AppColors.error),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -1696,21 +1700,26 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                   onPressed: () {
                     rideNotifier.rejectRide(req.id, reason: 'Driver rejected');
                   },
-                  child: const Text(
-                    'DECLINE',
-                    style: TextStyle(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.bold,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'DECLINE',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: AppColors.error,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                flex: 2,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     backgroundColor: AppColors.success,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -1751,12 +1760,16 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                             color: Colors.white,
                           ),
                         )
-                      : const Text(
-                          'ACCEPT RIDE',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
+                      : const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'ACCEPT RIDE',
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                 ),
@@ -2260,6 +2273,10 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
               ),
             ],
           ),
+          if (ride.couponCredit > 0) ...[
+            const SizedBox(height: 10),
+            _buildCouponFareNote(ride),
+          ],
           const Divider(height: 20),
 
           // 3. Pickup & Drop Addresses with Visual Connector
@@ -2746,7 +2763,9 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                           AppFlushbar.success(
                             context,
                             title: 'Trip Completed! 🎉',
-                            message: 'Collect fare payment from rider.',
+                            message: ride.couponCredit > 0
+                                ? 'Coupon amount will be credited to your wallet.'
+                                : 'Collect fare payment from rider.',
                           );
                         } else {
                           AppFlushbar.error(
@@ -2768,18 +2787,20 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                         color: Colors.white,
                       ),
                     )
-                  : const Row(
+                  : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.check_circle_outline_rounded,
                           color: Colors.white,
                           size: 17,
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 6),
                         Text(
-                          'COMPLETE RIDE & COLLECT FARE',
-                          style: TextStyle(
+                          ride.couponCredit > 0
+                              ? 'COMPLETE RIDE'
+                              : 'COMPLETE RIDE & COLLECT FARE',
+                          style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5,
@@ -2795,10 +2816,52 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
     );
   }
 
+  /// Explains a refund-coupon fare: what the rider pays vs. what Ridonova credits to the wallet
+  Widget _buildCouponFareNote(RideRequestModel ride) {
+    final credit = ride.couponCredit.toStringAsFixed(0);
+    final toCollect = ride.amountToCollect ?? 0.0;
+    final text = toCollect > 0
+        ? 'Rider pays ₹${toCollect.toStringAsFixed(0)}. Coupon ₹$credit is paid by Ridonova to your wallet.'
+        : 'Do not collect money from rider. Coupon ₹$credit is paid by Ridonova to your wallet.';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.success.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.success.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.local_offer_rounded,
+            size: 16,
+            color: AppColors.success,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCompletedSummarySheet(RideState state) {
     final summary = state.completedFareSummary ?? {};
     final fareAmt =
         summary['fare'] ?? summary['totalFare'] ?? summary['amount'] ?? 0.0;
+    final couponCredit = (summary['couponCredit'] as num?)?.toDouble() ?? 0.0;
+    final nothingToCollect =
+        couponCredit > 0 && fareAmt is num && fareAmt <= 0;
     final paymentMethod = summary['paymentMethod']?.toString() ?? 'CASH';
     final riderName = summary['riderName']?.toString() ?? 'Customer';
     final rideId =
@@ -2851,7 +2914,9 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
           ),
           const SizedBox(height: 4),
           Text(
-            'Collect payment from $riderName',
+            nothingToCollect
+                ? 'Paid with coupon. Nothing to collect from $riderName'
+                : 'Collect payment from $riderName',
             style: const TextStyle(
               fontSize: 13,
               color: AppColors.textSecondary,
@@ -2911,6 +2976,18 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
               ],
             ),
           ),
+
+          // Refund coupon part of the fare (paid by Ridonova, not by the rider)
+          if (couponCredit > 0) ...[
+            const SizedBox(height: 10),
+            _buildCouponFareNote(
+              RideRequestModel(
+                id: rideId,
+                couponCredit: couponCredit,
+                amountToCollect: fareAmt is num ? fareAmt.toDouble() : 0.0,
+              ),
+            ),
+          ],
 
           // Passenger Tip Received Banner
           if (tipVal > 0) ...[

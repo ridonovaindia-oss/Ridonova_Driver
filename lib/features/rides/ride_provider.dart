@@ -1028,6 +1028,8 @@ class RideNotifier extends StateNotifier<RideState> {
 
       // Use locked canonical drop-off route returned directly by backend startRide if present
       RideRouteModel? startedRoute;
+      // Coupon rides: waiting charge may have changed what the rider pays, so refresh the amounts
+      RideRequestModel? startedFare;
       if (response.data != null) {
         try {
           final raw = response.data is String ? jsonDecode(response.data) : response.data;
@@ -1035,13 +1037,26 @@ class RideNotifier extends StateNotifier<RideState> {
           if (dataPayload is Map && dataPayload['route'] is Map) {
             startedRoute = RideRouteModel.fromJson({'data': dataPayload['route'], 'rideId': rideId});
           }
+          if (dataPayload is Map && dataPayload['couponCredit'] != null) {
+            startedFare = RideRequestModel.tryParse({
+              'id': rideId,
+              'fare': dataPayload['fare'],
+              'couponCredit': dataPayload['couponCredit'],
+              'amountToCollect': dataPayload['amountToCollect'],
+            });
+          }
         } catch (_) {}
       }
 
       state = state.copyWith(
         isRideLoading: false,
         rideStep: RideStep.started,
-        activeRide: state.activeRide?.copyWith(status: 'started'),
+        activeRide: state.activeRide?.copyWith(
+          status: 'started',
+          fare: startedFare?.fare,
+          couponCredit: startedFare?.couponCredit,
+          amountToCollect: startedFare?.amountToCollect,
+        ),
         activeRoute: startedRoute ?? state.activeRoute,
       );
 
