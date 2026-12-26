@@ -21,6 +21,7 @@ import '../../../rides/models/driver_chat_model.dart';
 import '../../../rides/providers/driver_chat_provider.dart';
 import '../../../rides/presentation/screens/driver_chat_screen.dart';
 import '../../../wallet/wallet_provider.dart';
+import '../../../rides/widgets/ride_payment_section.dart';
 import '../../../kyc/kyc_details_screen.dart';
 import '../../../kyc/kyc_provider.dart';
 import '../../../vehicle/vehicle_details_screen.dart';
@@ -60,6 +61,9 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
   bool _isLoadingLocation = true;
   bool _isLocating = false;
   int _selectedRating = 5;
+
+  /// Saving the answer failed (e.g. no internet): the captain may still return to duty
+  bool _paymentAnswerFailed = false;
 
   BitmapDescriptor? _pickupIcon;
   BitmapDescriptor? _destinationIcon;
@@ -2862,6 +2866,8 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
     final couponCredit = (summary['couponCredit'] as num?)?.toDouble() ?? 0.0;
     final nothingToCollect =
         couponCredit > 0 && fareAmt is num && fareAmt <= 0;
+    final paymentOutcome = summary['paymentOutcome'] as PaymentOutcome?;
+    final amountToCollect = fareAmt is num ? fareAmt.toDouble() : 0.0;
     final paymentMethod = summary['paymentMethod']?.toString() ?? 'CASH';
     final riderName = summary['riderName']?.toString() ?? 'Customer';
     final rideId =
@@ -2876,7 +2882,9 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
         0.0;
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.only(
@@ -2891,7 +2899,9 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
           ),
         ],
       ),
-      child: Column(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
@@ -2916,6 +2926,8 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
           Text(
             nothingToCollect
                 ? 'Paid with coupon. Nothing to collect from $riderName'
+                : paymentOutcome == PaymentOutcome.online
+                ? '$riderName paid online'
                 : 'Collect payment from $riderName',
             style: const TextStyle(
               fontSize: 13,
@@ -2986,6 +2998,16 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                 couponCredit: couponCredit,
                 amountToCollect: fareAmt is num ? fareAmt.toDouble() : 0.0,
               ),
+            ),
+          ],
+
+          if (amountToCollect > 0 && rideId.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            RidePaymentSection(
+              amount: amountToCollect,
+              outcome: paymentOutcome,
+              isBusy: state.isRideLoading,
+              onAnswer: (received) => _answerPayment(rideId, received),
             ),
           ],
 
@@ -3134,6 +3156,18 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                 : () async {
                     final rideNotifier = ref.read(rideProvider.notifier);
                     final rideId = state.activeRide?.id ?? '';
+                    if (amountToCollect > 0 &&
+                        rideId.isNotEmpty &&
+                        paymentOutcome == null &&
+                        !_paymentAnswerFailed) {
+                      AppFlushbar.warning(
+                        context,
+                        title: 'Payment status',
+                        message: 'First select whether you received the fare.',
+                      );
+                      return;
+                    }
+                    _paymentAnswerFailed = false;
                     await rideNotifier.rateRider(
                       rideId,
                       rating: _selectedRating,
@@ -3154,8 +3188,23 @@ class _DriverMapHomeTabState extends ConsumerState<DriverMapHomeTab>
                 : const Text('SUBMIT & RETURN TO DUTY'),
           ),
         ],
+        ),
       ),
     );
+  }
+
+  Future<void> _answerPayment(String rideId, bool received) async {
+    final result = await ref
+        .read(rideProvider.notifier)
+        .confirmPayment(rideId, received: received);
+    if (!mounted) return;
+    if (result.success) {
+      ref.read(walletProvider.notifier).fetchWalletEarnings();
+      AppFlushbar.success(context, title: 'Saved', message: result.message);
+    } else {
+      _paymentAnswerFailed = true;
+      AppFlushbar.error(context, title: 'Not saved', message: result.message);
+    }
   }
 
   Future<void> _openRegistrationFlow({required bool openVehicleOnly}) async {

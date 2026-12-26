@@ -19,6 +19,9 @@ import 'models/ride_route_model.dart';
 
 enum RideStep { none, accepted, arrived, otpEntered, started, completed, cancelled }
 
+/// What happened to the fare of the ride that was just completed
+enum PaymentOutcome { online, cash, notReceived }
+
 class RideState {
   final bool isOnline;
   final int batteryLevel;
@@ -148,6 +151,7 @@ class RideNotifier extends StateNotifier<RideState> {
   StreamSubscription? _rideRequestSub;
   StreamSubscription? _rideStatusSub;
   StreamSubscription? _socketConnSub;
+  StreamSubscription? _paymentConfirmedSub;
 
   double? currentLat;
   double? currentLng;
@@ -201,6 +205,7 @@ class RideNotifier extends StateNotifier<RideState> {
     _rideRequestSub?.cancel();
     _rideStatusSub?.cancel();
     _socketConnSub?.cancel();
+    _paymentConfirmedSub?.cancel();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -222,6 +227,10 @@ class RideNotifier extends StateNotifier<RideState> {
   void _initSocketListeners() {
     _socketConnSub = _socketService.connectionStream.listen((connected) {
       state = state.copyWith(isSocketConnected: connected);
+    });
+
+    _paymentConfirmedSub = _socketService.paymentConfirmedStream.listen((data) {
+      _setPaymentOutcome(data['rideId']?.toString(), PaymentOutcome.online);
     });
 
     _rideRequestSub = _socketService.rideRequestStream.listen((data) {
@@ -1163,6 +1172,7 @@ class RideNotifier extends StateNotifier<RideState> {
           final dataPayload = (raw is Map) ? (raw['data'] ?? raw['result'] ?? raw) : raw;
           if (dataPayload is Map<String, dynamic>) {
             summary = {...summary, ...dataPayload};
+            if (dataPayload['paidOnline'] == true) summary['paymentOutcome'] = PaymentOutcome.online;
           }
         } catch (_) {}
       }
@@ -1258,13 +1268,39 @@ class RideNotifier extends StateNotifier<RideState> {
     return response.isSuccess;
   }
 
-  /// Confirm Cash Collection & Commission Auto-Deduct (POST /driver/rides/{rideId}/collect-cash)
-  Future<bool> collectCash(String rideId, double amount) async {
+  void _setPaymentOutcome(String? rideId, PaymentOutcome outcome) {
+    final summary = state.completedFareSummary;
+    if (summary == null || state.rideStep != RideStep.completed || rideId != state.activeRide?.id) return;
+    state = state.copyWith(completedFareSummary: {...summary, 'paymentOutcome': outcome});
+  }
+
+  /// Captain confirms the cash, or reports that the fare was not received. The server refuses both when the rider
+  /// has already paid online, and the screen then shows that instead.
+  Future<({bool success, String message})> confirmPayment(String rideId, {required bool received}) async {
     state = state.copyWith(isRideLoading: true, errorMessage: null);
     final token = await _getAuthToken();
-    final response = await _apiService.post(ApiConstants.collectCash(rideId), data: {'amount': amount}, token: token);
+    final response = await _apiService.post(
+      received ? ApiConstants.collectCash(rideId) : ApiConstants.paymentNotReceived(rideId),
+      data: const {},
+      token: token,
+    );
     state = state.copyWith(isRideLoading: false);
-    return response.isSuccess;
+    if (!response.isSuccess) {
+      return (success: false, message: response.errorMessage ?? 'Could not save. Please try again.');
+    }
+
+    final raw = response.data is String ? jsonDecode(response.data as String) : response.data;
+    final data = raw is Map ? raw['data'] : null;
+    final paidOnline = data is Map && data['paidOnline'] == true;
+    _setPaymentOutcome(
+      rideId,
+      paidOnline
+          ? PaymentOutcome.online
+          : received
+          ? PaymentOutcome.cash
+          : PaymentOutcome.notReceived,
+    );
+    return (success: true, message: (raw is Map ? raw['message'] : null)?.toString() ?? 'Saved.');
   }
 
   /// Triggers Live SOS Emergency Alert during active trip: POST /api/driver/rides/{rideId}/sos

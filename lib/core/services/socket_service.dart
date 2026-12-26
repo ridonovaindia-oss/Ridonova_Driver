@@ -24,6 +24,8 @@ class SocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _walletUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _paymentConfirmedController =
+      StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _payoutStatusUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _lostItemReportedController =
@@ -47,6 +49,7 @@ class SocketService {
   Stream<Map<String, dynamic>> get rideStatusStream => _rideStatusController.stream;
   Stream<Map<String, dynamic>> get tipReceivedStream => _tipReceivedController.stream;
   Stream<Map<String, dynamic>> get walletUpdatedStream => _walletUpdatedController.stream;
+  Stream<Map<String, dynamic>> get paymentConfirmedStream => _paymentConfirmedController.stream;
   Stream<Map<String, dynamic>> get payoutStatusUpdatedStream => _payoutStatusUpdatedController.stream;
   Stream<Map<String, dynamic>> get lostItemReportedStream => _lostItemReportedController.stream;
   Stream<Map<String, dynamic>> get lostItemUpdatedStream => _lostItemUpdatedController.stream;
@@ -167,6 +170,11 @@ class SocketService {
 
     _socket!.on('driver_wallet_updated', handleWalletUpdated);
     _socket!.on('wallet:updated', handleWalletUpdated);
+
+    // Rider paid the fare online or from the wallet (payment_confirmed)
+    _socket!.on('payment_confirmed', (data) {
+      if (data is Map) _paymentConfirmedController.add(Map<String, dynamic>.from(data));
+    });
 
     // Handle payout status updated event (payout_status_updated)
     void handlePayoutStatusUpdated(dynamic data) {

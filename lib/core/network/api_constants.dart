@@ -64,6 +64,7 @@ class ApiConstants {
   static const String driverRides = '/driver/rides';
   static const String payoutRequest = '/driver/payout-request';
   static String collectCash(String rideId) => '/driver/rides/$rideId/collect-cash';
+  static String paymentNotReceived(String rideId) => '/driver/rides/$rideId/payment-not-received';
 
   // Support & Tickets
   static const String supportCategories = '/driver/support/categories';
